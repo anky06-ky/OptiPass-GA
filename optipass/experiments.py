@@ -1,6 +1,6 @@
-"""So sánh GA với các thuật toán đối chứng và khảo sát tham số GA; in bảng thống kê và xuất CSV/PNG cho báo cáo.
+"""Đánh giá GA đoán mật khẩu và khảo sát tham số; có thể bật thêm thuật toán đối chứng.
 
-Chạy: python experiments.py   (xem tham số: python experiments.py --help)
+Chạy: python -m optipass.experiments   (xem tham số: python -m optipass.experiments --help)
 """
 
 # Cho phép ghi kiểu dữ liệu kiểu mới (vd: "list[dict]").
@@ -25,11 +25,11 @@ from statistics import mean, median
 from matplotlib.figure import Figure
 
 # Lấy các thành phần chính từ genetic_algorithm.py.
-from genetic_algorithm import ALGORITHMS, CHARSETS, SearchConfig, run_search
+from .genetic_algorithm import ALGORITHMS, CHARSETS, PRESETS, SearchConfig, preset_config, run_search
 
 
-# Ba thuật toán chạy mặc định khi so sánh (vét cạn chỉ thêm khi không gian nhỏ).
-DEFAULT_ALGORITHMS = ("ga", "random", "hill")
+# Mặc định chỉ đánh giá GA, đúng trọng tâm đồ án đoán mật khẩu.
+DEFAULT_ALGORITHMS = ("ga",)
 # Mỗi thuật toán một màu cố định trên biểu đồ.
 COLORS = {"ga": "#0d9488", "random": "#94a3b8", "hill": "#6366f1", "bruteforce": "#f59e0b"}
 
@@ -52,12 +52,17 @@ def run_experiments(config: SearchConfig, repeats: int, algorithms) -> list[dict
                 "algorithm": algorithm,
                 # Chuỗi mục tiêu.
                 "target": config.target,
+                "alphabet": config.alphabet,
                 # Seed của lần chạy.
                 "seed": result.config.seed,
                 # Kích thước quần thể N (chỉ GA).
                 "population_size": config.population_size if ga else None,
                 # Tỷ lệ đột biến μ (chỉ GA).
                 "mutation_rate": config.mutation_rate if ga else None,
+                "selection_method": config.selection_method if ga else None,
+                "crossover_method": config.crossover_method if ga else None,
+                "crossover_rate": config.crossover_rate if ga else None,
+                "elitism": config.elitism if ga else None,
                 # Ngân sách số lần đánh giá.
                 "max_evaluations": config.max_evaluations,
                 # Có tìm thấy đích hay không.
@@ -84,11 +89,13 @@ def summarize(rows: list[dict]) -> list[dict]:
     # Duyệt từng lần chạy.
     for row in rows:
         # Thêm lần chạy vào nhóm của nó (tạo nhóm mới nếu chưa có).
-        groups.setdefault((row["algorithm"], row["population_size"], row["mutation_rate"]), []).append(row)
+        key = (row["algorithm"], row["population_size"], row["mutation_rate"],
+               row["selection_method"], row["crossover_method"], row["crossover_rate"], row["elitism"])
+        groups.setdefault(key, []).append(row)
     # Danh sách kết quả thống kê.
     summaries = []
     # Tính thống kê cho từng nhóm.
-    for (algorithm, population, mutation), group in groups.items():
+    for (algorithm, population, mutation, selection, crossover_method, crossover_rate, elitism), group in groups.items():
         # Số lần đánh giá của các lần chạy THÀNH CÔNG.
         solved = [row["evaluations"] for row in group if row["success"]]
         # Thêm một dòng thống kê.
@@ -99,6 +106,10 @@ def summarize(rows: list[dict]) -> list[dict]:
             "population_size": population,
             # μ của nhóm (trống với đối chứng).
             "mutation_rate": mutation,
+            "selection_method": selection,
+            "crossover_method": crossover_method,
+            "crossover_rate": crossover_rate,
+            "elitism": elitism,
             # Số lần chạy.
             "runs": len(group),
             # Số lần thành công.
@@ -153,7 +164,9 @@ def save_chart(summaries: list[dict], path: Path):
     # Chia hình thành 2 biểu đồ đặt cạnh nhau.
     left, right = figure.subplots(1, 2)
     # Nhãn dưới mỗi cột: GA ghi thêm N và μ...
-    labels = [f"GA\nN={row['population_size']}, μ={row['mutation_rate']}" if row["algorithm"] == "ga"
+    labels = [f"GA\nN={row['population_size']}, μ={row['mutation_rate']}\n"
+              f"{row['selection_method']}, {row['crossover_method']}\n"
+              f"p={row['crossover_rate']}, E={row['elitism']}" if row["algorithm"] == "ga"
               # ...đối chứng chỉ ghi tên.
               else ALGORITHMS[row["algorithm"]] for row in summaries]
     # Màu theo thuật toán của từng cột.
@@ -180,18 +193,19 @@ def save_chart(summaries: list[dict], path: Path):
     figure.savefig(path, dpi=150)
 
 
-# Điểm vào khi chạy từ dòng lệnh: python experiments.py ...
+# Điểm vào khi chạy từ dòng lệnh: python -m optipass.experiments ...
 def main():
     # Đặt stdout sang UTF-8 để in được tiếng Việt và ký tự μ trên console Windows.
     if hasattr(sys.stdout, "reconfigure"):
         # Đổi bảng mã đầu ra.
         sys.stdout.reconfigure(encoding="utf-8")
     # Tạo bộ đọc tham số dòng lệnh.
-    parser = argparse.ArgumentParser(description="So sánh GA với các thuật toán đối chứng và khảo sát tham số GA.")
+    parser = argparse.ArgumentParser(description="Đánh giá GA đoán mật khẩu và khảo sát tham số GA.")
+    parser.add_argument("--preset", choices=PRESETS, default="enhanced", help="cấu hình mẫu: slide, enhanced hoặc legacy")
     # Chuỗi mục tiêu.
-    parser.add_argument("--target", default="Opti2026", help="mật khẩu mục tiêu (mặc định Opti2026)")
+    parser.add_argument("--target", help="mật khẩu mục tiêu (mặc định theo preset)")
     # Tập ký tự: digits, lowercase, alnum hoặc ascii.
-    parser.add_argument("--charset", choices=CHARSETS, default="alnum", help="tập ký tự (mặc định alnum)")
+    parser.add_argument("--charset", choices=CHARSETS, help="tập ký tự (mặc định theo preset)")
     # Số lần chạy mỗi cấu hình.
     parser.add_argument("--repeats", type=int, default=30, help="số lần chạy mỗi cấu hình (mặc định 30)")
     # Ngân sách số lần đánh giá fitness, dùng chung cho mọi thuật toán.
@@ -203,7 +217,7 @@ def main():
     # Danh sách thuật toán cần chạy (có thể nhiều).
     parser.add_argument("--algorithms", choices=ALGORITHMS, nargs="+", default=list(DEFAULT_ALGORITHMS),
                         # Lời giải thích khi gõ --help.
-                        help="thuật toán cần chạy (mặc định: ga random hill)")
+                        help="thuật toán cần chạy (mặc định: ga; thêm đối chứng khi cần)")
     # Bật khảo sát 9 tổ hợp N × μ cho GA.
     parser.add_argument("--sweep", action="store_true", help="khảo sát GA với N = 50/100/200 và μ = 0.01/0.05/0.1")
     # Thư mục xuất kết quả (không ghi thì tự đặt tên theo thời gian).
@@ -211,7 +225,9 @@ def main():
     # Đọc tham số người dùng nhập.
     args = parser.parse_args()
     # Tạo cấu hình gốc từ các tham số.
-    config = SearchConfig(target=args.target, alphabet=CHARSETS[args.charset], max_evaluations=args.budget,
+    base = preset_config(args.preset)
+    config = replace(base, target=base.target if args.target is None else args.target,
+                          alphabet=CHARSETS[args.charset] if args.charset else base.alphabet, max_evaluations=args.budget,
                           # N và μ của GA.
                           population_size=args.population, mutation_rate=args.mutation)
     # Kiểm tra input trước khi chạy lâu; sai thì in lỗi gọn rồi thoát.

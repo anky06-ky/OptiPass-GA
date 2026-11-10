@@ -1,6 +1,6 @@
 """Giải thuật di truyền (GA) tìm chuỗi mật khẩu mục tiêu đã biết trước (mô phỏng, không dò mật khẩu thật).
 
-Chạy thử: python genetic_algorithm.py   (xem tham số: python genetic_algorithm.py --help)
+Chạy thử: python -m optipass.genetic_algorithm   (xem tham số: python -m optipass.genetic_algorithm --help)
 """
 
 # Cho phép ghi kiểu dữ liệu kiểu mới (vd: "int | None") trên mọi bản Python 3.
@@ -8,16 +8,23 @@ from __future__ import annotations
 
 # argparse: đọc tham số dòng lệnh khi chạy thử file này.
 import argparse
+# csv/json: lưu lịch sử và cấu hình để xem lại sau buổi demo.
+import csv
+import json
 # sys: đổi bảng mã đầu ra sang UTF-8 để in được tiếng Việt trên Windows.
 import sys
 # dataclass: tạo lớp chứa dữ liệu.
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
+# datetime và Path: tạo thư mục kết quả riêng cho mỗi lần demo.
+from datetime import datetime
 # product: sinh tích Descartes, dùng để vét cạn mọi tổ hợp ký tự.
 from itertools import product
+from pathlib import Path
 # Random: bộ sinh số ngẫu nhiên riêng, có seed để chạy lại ra đúng kết quả.
 from random import Random
 # Các tập ký tự có sẵn của Python: chữ hoa + thường, chữ thường, chữ số, dấu câu.
 from string import ascii_letters, ascii_lowercase, digits, punctuation
+from typing import Callable
 
 
 # Các tập ký tự (alphabet A) có thể chọn.
@@ -26,9 +33,9 @@ CHARSETS = {
     "digits": digits,
     # 26 chữ thường a–z.
     "lowercase": ascii_lowercase,
-    # 62 ký tự: chữ hoa, chữ thường và chữ số (mặc định).
+    # 62 ký tự: chữ hoa, chữ thường và chữ số.
     "alnum": ascii_letters + digits,
-    # 95 ký tự ASCII in được: chữ, số, dấu câu và dấu cách.
+    # 95 ký tự ASCII in được: chữ, số, dấu câu và dấu cách (mặc định).
     "ascii": ascii_letters + digits + punctuation + " ",
 }
 # Mã thuật toán -> tên tiếng Việt.
@@ -52,14 +59,18 @@ STOP_REASONS = {
     "generations": "Đã đạt giới hạn thế hệ",
 }
 
+SELECTIONS = {"roulette": "Bánh xe roulette", "tournament": "Tournament"}
+CROSSOVERS = {"one_point": "Lai một điểm", "uniform": "Lai ghép đều"}
+PRESETS = {"slide": "Theo slide 12", "enhanced": "Nâng cấp nhẹ", "legacy": "Cấu hình cũ"}
+
 
 # Cấu hình một lần chạy; frozen=True: không sửa được sau khi tạo, tránh vô tình thay đổi giữa lúc chạy.
 @dataclass(frozen=True)
 class SearchConfig:
     # Chuỗi mục tiêu t (mật khẩu giả lập) cần tìm.
-    target: str = "Opti2026"
+    target: str = "Hello World"
     # Tập ký tự A được phép dùng để tạo chuỗi.
-    alphabet: str = CHARSETS["alnum"]
+    alphabet: str = CHARSETS["ascii"]
     # Seed của bộ sinh ngẫu nhiên, giúp chạy lại ra cùng kết quả.
     seed: int = 42
     # Ngân sách: số lần tối đa được gọi hàm fitness (để so sánh công bằng giữa các thuật toán).
@@ -76,6 +87,8 @@ class SearchConfig:
     tournament_size: int = 3
     # Số cá thể tốt nhất được giữ nguyên sang thế hệ sau (elitism).
     elitism: int = 2
+    selection_method: str = "roulette"
+    crossover_method: str = "one_point"
 
     # Kiểm tra cấu hình; báo lỗi ValueError (tiếng Việt) nếu sai.
     def check(self):
@@ -97,16 +110,53 @@ class SearchConfig:
         if self.population_size < 2:
             # Báo lỗi quần thể quá nhỏ.
             raise ValueError("Quần thể phải có ít nhất 2 cá thể.")
+        if self.max_generations < 0:
+            raise ValueError("Số thế hệ tối đa không được âm.")
+        if self.selection_method not in SELECTIONS or self.crossover_method not in CROSSOVERS:
+            raise ValueError("Phương pháp chọn lọc hoặc lai ghép không hợp lệ.")
+        if not 0 <= self.elitism < self.population_size:
+            raise ValueError("Elitism phải từ 0 đến N − 1 để còn tạo cá thể con.")
+        if self.tournament_size < 1:
+            raise ValueError("Kích thước tournament phải lớn hơn 0.")
         # Hai tỷ lệ phải là xác suất trong [0, 1].
         if not 0 <= self.mutation_rate <= 1 or not 0 <= self.crossover_rate <= 1:
             # Báo lỗi tỷ lệ ngoài khoảng.
             raise ValueError("Tỷ lệ đột biến và lai ghép phải nằm trong [0, 1].")
 
 
+def preset_config(name: str = "enhanced") -> SearchConfig:
+    """Use slide 12 as the reference and keep the old setup reproducible."""
+    if name == "slide":
+        return SearchConfig(crossover_rate=0.0, elitism=0)
+    if name == "enhanced":
+        return SearchConfig()
+    if name == "legacy":
+        return SearchConfig(target="Opti2026", alphabet=CHARSETS["alnum"],
+                            selection_method="tournament", crossover_method="uniform")
+    raise ValueError(f"Cấu hình mẫu không hợp lệ: {name}")
+
+
 # Hàm thích nghi F(s) (hàm mục tiêu cần tối đa hoá): đếm số vị trí có ký tự trùng với mục tiêu.
 def fitness(candidate: str, target: str) -> int:
     # zip ghép từng cặp ký tự cùng vị trí; a == b cho True (=1) hoặc False (=0); sum cộng lại thành F(s).
     return sum(a == b for a, b in zip(candidate, target))
+
+
+@dataclass(frozen=True)
+class BreedingExample:
+    """One actual evaluated child, captured without additional random draws."""
+    parent_a: str
+    parent_b: str
+    parent_a_fitness: int
+    parent_b_fitness: int
+    parent_a_probability: float | None
+    parent_b_probability: float | None
+    crossed: bool
+    crossover_point: int | None
+    before_mutation: str
+    child: str
+    mutation_positions: tuple[int, ...]
+    child_fitness: int
 
 
 # Snapshot: "ảnh chụp" một thế hệ GA, dùng để in bảng từng thế hệ.
@@ -122,6 +172,8 @@ class Snapshot:
     best_fitness: int
     # Fitness trung bình của quần thể ở thế hệ này.
     mean_fitness: float
+    population: tuple[tuple[str, int], ...] = ()
+    reproduction: BreedingExample | None = None
 
 
 # SearchResult: kết quả cuối cùng của một lần chạy.
@@ -201,11 +253,36 @@ class _Run:
 
 
 # Ghi lại một thế hệ: số thứ tự, số lần đánh giá, chuỗi tốt nhất và fitness trung bình của quần thể.
-def _snapshot(run: _Run, generation: int, population: list) -> Snapshot:
+def _snapshot(run: _Run, generation: int, population: list, *, capture_details: bool = False,
+              reproduction: BreedingExample | None = None) -> Snapshot:
     # Fitness trung bình = tổng điểm / số cá thể.
     mean = sum(score for _, score in population) / len(population)
     # Đóng gói thành Snapshot.
-    return Snapshot(generation, run.evaluations, run.best, run.best_fitness, mean)
+    return Snapshot(generation, run.evaluations, run.best, run.best_fitness, mean,
+                    tuple(population) if capture_details else (), reproduction)
+
+
+def roulette_probabilities(population: list | tuple) -> tuple[float, ...]:
+    """Use p_i = f_i / sum(f); select uniformly when every fitness is zero."""
+    if not population:
+        return ()
+    total = sum(score for _, score in population)
+    return tuple(score / total if total else 1 / len(population) for _, score in population)
+
+
+def _roulette(population: list, rng: Random) -> str:
+    weights = [score for _, score in population]
+    if not any(weights):
+        return rng.choice(population)[0]
+    return rng.choices(population, weights=weights, k=1)[0][0]
+
+
+def _one_point(first: str, second: str, rng: Random) -> tuple[str, int | None]:
+    """Choose an internal cut; one-gene chromosomes have no valid cut."""
+    if len(first) < 2:
+        return first, None
+    point = rng.randrange(1, len(first))
+    return first[:point] + second[point:], point
 
 
 # Bước 3 – Chọn lọc tournament: bốc ngẫu nhiên k cá thể, trả về chuỗi của cá thể có fitness cao nhất.
@@ -217,7 +294,8 @@ def _tournament(population: list, k: int, rng: Random) -> str:
 
 
 # Giải thuật di truyền: khởi tạo -> lặp (elitism, chọn lọc, lai ghép, đột biến, đánh giá); trả về lịch sử từng thế hệ.
-def _genetic(run: _Run) -> list[Snapshot]:
+def _genetic(run: _Run, on_generation: Callable[[Snapshot], None] | None = None, *,
+             capture_details: bool = False) -> list[Snapshot]:
     # Lấy cấu hình và bộ sinh ngẫu nhiên ra biến ngắn cho gọn.
     config, rng = run.config, run.rng
     # Quần thể là danh sách các cặp (chuỗi, fitness).
@@ -235,7 +313,9 @@ def _genetic(run: _Run) -> list[Snapshot]:
     # Thế hệ 0 là quần thể khởi tạo.
     generation = 0
     # Ghi snapshot của thế hệ 0.
-    history = [_snapshot(run, generation, population)]
+    history = [_snapshot(run, generation, population, capture_details=capture_details)]
+    if on_generation is not None:
+        on_generation(history[-1])
     # Vòng lặp tiến hoá: chạy đến khi gặp một điều kiện dừng.
     while not run.stopped():
         # Kiểm tra giới hạn số thế hệ trước khi tạo thế hệ mới.
@@ -248,28 +328,50 @@ def _genetic(run: _Run) -> list[Snapshot]:
         generation += 1
         # Sắp xếp quần thể theo fitness giảm dần (cá thể tốt nhất lên đầu).
         population.sort(key=lambda individual: individual[1], reverse=True)
+        scores = dict(population) if capture_details else {}
+        probabilities = (dict(zip((candidate for candidate, _ in population), roulette_probabilities(population)))
+                         if capture_details and config.selection_method == "roulette" else {})
+        example = None
         # Bước 6 – Elitism: chép thẳng E cá thể tốt nhất sang thế hệ mới, dùng lại điểm cũ (không tốn ngân sách).
         children = population[:config.elitism]
         # Tạo cá thể con cho đến khi đủ N hoặc phải dừng.
         while len(children) < config.population_size and not run.stopped():
-            # Bước 3 – Chọn lọc: vòng tournament thứ nhất chọn cha.
-            first = _tournament(population, config.tournament_size, rng)
-            # Vòng tournament thứ hai (độc lập) chọn mẹ.
-            second = _tournament(population, config.tournament_size, rng)
-            # Bước 4 – Lai ghép đều: chỉ thực hiện với xác suất crossover_rate.
-            if rng.random() < config.crossover_rate:
-                # Ở mỗi vị trí, tung đồng xu 50/50 để lấy ký tự từ cha (a) hoặc mẹ (b).
-                first = "".join(a if rng.random() < 0.5 else b for a, b in zip(first, second))
+            # Bước 3 – Chọn cha mẹ theo fitness, độc lập và có hoàn lại.
+            if config.selection_method == "roulette":
+                first, second = _roulette(population, rng), _roulette(population, rng)
+            else:
+                first = _tournament(population, config.tournament_size, rng)
+                second = _tournament(population, config.tournament_size, rng)
+            parent_a, parent_b = first, second
+            point = None
+            crossed = rng.random() < config.crossover_rate
+            # Bước 4 – Slide 12 bỏ lai ghép; bản nâng cấp dùng một điểm cắt.
+            if crossed:
+                if config.crossover_method == "one_point":
+                    first, point = _one_point(first, second, rng)
+                    crossed = point is not None
+                else:
+                    first = "".join(a if rng.random() < 0.5 else b for a, b in zip(first, second))
             # Bước 5 – Đột biến: mỗi ký tự có xác suất μ bị thay bằng một ký tự ngẫu nhiên (có thể trùng ký tự cũ).
             child = "".join(rng.choice(config.alphabet) if rng.random() < config.mutation_rate else char
                             # Duyệt từng ký tự của chuỗi sau lai ghép.
                             for char in first)
             # Đánh giá cá thể con (tốn 1 lần fitness) rồi thêm vào thế hệ mới.
-            children.append((child, run.evaluate(child)))
+            score = run.evaluate(child)
+            children.append((child, score))
+            if capture_details:
+                positions = tuple(index for index, (before, after) in enumerate(zip(first, child)) if before != after)
+                if example is None or (not example.mutation_positions and positions):
+                    example = BreedingExample(parent_a, parent_b, scores[parent_a], scores[parent_b],
+                                              probabilities.get(parent_a), probabilities.get(parent_b),
+                                              crossed, point, first, child, positions, score)
         # Thế hệ mới thay thế hoàn toàn thế hệ cũ.
         population = children
         # Ghi snapshot của thế hệ này.
-        history.append(_snapshot(run, generation, population))
+        history.append(_snapshot(run, generation, population, capture_details=capture_details,
+                                 reproduction=example))
+        if on_generation is not None:
+            on_generation(history[-1])
     # Trả về lịch sử từng thế hệ.
     return history
 
@@ -309,7 +411,9 @@ def _baseline(run: _Run, algorithm: str):
 
 
 # Hàm công khai: chạy một thuật toán với một cấu hình, trả về SearchResult.
-def run_search(config: SearchConfig, algorithm: str = "ga") -> SearchResult:
+def run_search(config: SearchConfig, algorithm: str = "ga", *,
+               on_generation: Callable[[Snapshot], None] | None = None,
+               capture_details: bool = False) -> SearchResult:
     # Kiểm tra cấu hình (báo lỗi nếu sai).
     config.check()
     # Tạo trạng thái mới cho lần chạy này.
@@ -317,7 +421,7 @@ def run_search(config: SearchConfig, algorithm: str = "ga") -> SearchResult:
     # Thuật toán chính: GA.
     if algorithm == "ga":
         # Chạy giải thuật di truyền, nhận lịch sử từng thế hệ.
-        history = _genetic(run)
+        history = _genetic(run, on_generation, capture_details=capture_details)
     # Còn lại là một trong ba đối chứng.
     else:
         # Đối chứng không có thế hệ nên lịch sử rỗng.
@@ -332,38 +436,157 @@ def run_search(config: SearchConfig, algorithm: str = "ga") -> SearchResult:
                         generations, run.reason, history)
 
 
-# Chạy thử GA một lần và in bảng từng thế hệ: python genetic_algorithm.py
+# Dấu ^ là ký tự đúng vị trí; dấu . là ký tự sai vị trí.
+def match_positions(candidate: str, target: str) -> str:
+    return "".join("^" if char == expected else "." for char, expected in zip(candidate, target))
+
+
+# Tóm tắt bằng tiếng Việt để in trên terminal và lưu vào report.txt.
+def format_result(result: SearchResult) -> str:
+    config = result.config
+    length = len(config.target)
+    return (
+        f"KẾT QUẢ: {'THÀNH CÔNG' if result.success else 'CHƯA TÌM THẤY'}\n"
+        f"Mục tiêu        : {config.target}\n"
+        f"Chuỗi tốt nhất  : {result.best}\n"
+        f"Đúng vị trí     : {match_positions(result.best, config.target)} (^ đúng, . sai)\n"
+        f"Fitness         : {result.best_fitness}/{length}\n"
+        f"Tỷ lệ vị trí đúng: {result.best_fitness / length:.1%} · còn sai {length - result.best_fitness} vị trí\n"
+        f"Số thế hệ       : {result.generations}\n"
+        f"Số lần đánh giá : {result.evaluations:,}\n"
+        f"Lý do dừng      : {STOP_REASONS[result.stop_reason]}\n"
+        f"Cấu hình        : N={config.population_size}, lai={config.crossover_rate}, μ={config.mutation_rate}, "
+        f"chọn={SELECTIONS[config.selection_method]}, {CROSSOVERS[config.crossover_method]}, "
+        f"elitism={config.elitism}, seed={config.seed}\n"
+        f"Giới hạn        : {config.max_generations} thế hệ, {config.max_evaluations:,} lần đánh giá\n"
+        "Lưu ý: tỷ lệ vị trí đúng không phải xác suất tìm được mật khẩu."
+    )
+
+
+# Chỉ dùng thư viện chuẩn; CSV có BOM để Excel đọc đúng tiếng Việt.
+def export_result(result: SearchResult, directory: Path) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "report.txt").write_text(format_result(result) + "\n", encoding="utf-8")
+    data = asdict(result)
+    data["success"] = result.success
+    (directory / "result.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with (directory / "history.csv").open("w", newline="", encoding="utf-8-sig") as output:
+        writer = csv.DictWriter(output, fieldnames=["generation", "evaluations", "best", "best_fitness", "mean_fitness"])
+        writer.writeheader()
+        writer.writerows({key: getattr(snapshot, key) for key in writer.fieldnames} for snapshot in result.history)
+    return directory
+
+
+# Chọn ví dụ có sẵn để không cần nhớ nhiều tham số khi thuyết trình.
+def select_demo(args):
+    presets = {
+        "1": ("Opti2026", "alnum"),
+        "2": ("789", "digits"),
+        "3": ("Hello World", "ascii"),
+        "4": ("Opti2026", "alnum"),
+    }
+    print("\nOPTIPASS GA — CHỌN VÍ DỤ DEMO")
+    print("1. Cơ bản: Opti2026, tập chữ và số")
+    print("2. Ngắn, dễ theo dõi: 789, tập chữ số")
+    print("3. Có dấu cách: Hello World, tập ASCII")
+    print("4. Minh họa dừng sớm: Opti2026, giới hạn 3 thế hệ")
+    print("Nhấn Enter để chọn 1; nhập q để thoát.")
+    while True:
+        choice = input("Chọn [1–4]: ").strip().lower() or "1"
+        if choice == "q":
+            return False
+        if choice in presets:
+            args.target, args.charset = presets[choice]
+            if choice == "4":
+                args.generations = 3
+            return True
+        print("Vui lòng chọn 1, 2, 3, 4 hoặc q.")
+
+
+def input_password(args):
+    """Read a demo target and alphabet without changing the GA operators."""
+    print("\nGENETIC ALGORITHM — ĐOÁN MẬT KHẨU")
+    print("Nhập mật khẩu đích để mô phỏng hàm chấm fitness số ký tự đúng vị trí.")
+    args.target = input(f"Mật khẩu mục tiêu [Enter = {args.target}]: ") or args.target
+    print("Tập ký tự: digits (0–9), lowercase (a–z), alnum (chữ và số), ascii (thêm dấu câu/dấu cách).")
+    while True:
+        charset = input(f"Chọn tập ký tự [Enter = {args.charset}]: ").strip() or args.charset
+        if charset not in CHARSETS:
+            print("Vui lòng chọn digits, lowercase, alnum hoặc ascii.")
+        elif set(args.target) - set(CHARSETS[charset]):
+            print("Tập ký tự này chưa chứa đủ ký tự của mật khẩu. Hãy chọn tập khác.")
+            if set(args.target) - set(CHARSETS["ascii"]):
+                raise ValueError("Demo hỗ trợ mật khẩu thuộc ASCII; hãy nhập lại mật khẩu không có dấu tiếng Việt.")
+        else:
+            args.charset = charset
+            return
+
+
+# Chạy thử GA một lần và in bảng từng thế hệ: python -m optipass.genetic_algorithm
 def main():
-    # Đặt stdout sang UTF-8 để in được tiếng Việt và ký tự μ trên console Windows.
+    # Đặt đầu ra và thông báo lỗi sang UTF-8 để in đúng tiếng Việt trên Windows.
     if hasattr(sys.stdout, "reconfigure"):
         # Đổi bảng mã đầu ra.
         sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8")
     # Tạo bộ đọc tham số dòng lệnh.
     parser = argparse.ArgumentParser(description="Chạy thử GA tìm chuỗi mật khẩu mục tiêu và in từng thế hệ.")
+    parser.add_argument("--preset", choices=PRESETS, default="enhanced", help="slide, enhanced (mặc định) hoặc legacy")
     # INPUT 1: mật khẩu mục tiêu.
-    parser.add_argument("--target", default="Opti2026", help="mật khẩu mục tiêu (mặc định Opti2026)")
+    parser.add_argument("--target", help="mật khẩu mục tiêu (mặc định Hello World; legacy: Opti2026)")
     # INPUT 2: tập ký tự.
-    parser.add_argument("--charset", choices=CHARSETS, default="alnum", help="tập ký tự (mặc định alnum, 62 ký tự)")
+    parser.add_argument("--charset", choices=CHARSETS, help="tập ký tự (mặc định ascii; legacy: alnum)")
     # INPUT 3: kích thước quần thể N.
     parser.add_argument("--population", type=int, default=100, help="kích thước quần thể N (mặc định 100)")
     # INPUT 4: xác suất lai ghép.
-    parser.add_argument("--crossover", type=float, default=0.85, help="xác suất lai ghép (mặc định 0.85)")
+    parser.add_argument("--crossover", type=float, help="xác suất lai ghép (slide: 0; enhanced/legacy: 0.85)")
+    parser.add_argument("--selection", choices=SELECTIONS, help="chọn lọc (mặc định roulette)")
+    parser.add_argument("--crossover-method", choices=CROSSOVERS, help="kiểu lai (mặc định one_point)")
+    parser.add_argument("--elitism", type=int, help="số cá thể giữ nguyên (slide: 0; enhanced/legacy: 2)")
+    parser.add_argument("--details", action="store_true", help="lưu quần thể và ví dụ sinh con thật vào result.json")
     # INPUT 5: xác suất đột biến μ cho mỗi ký tự.
     parser.add_argument("--mutation", type=float, default=0.04, help="xác suất đột biến μ (mặc định 0.04)")
     # INPUT 6: số thế hệ tối đa.
     parser.add_argument("--generations", type=int, default=500, help="số thế hệ tối đa (mặc định 500)")
+    parser.add_argument("--seed", type=int, default=42, help="seed ngẫu nhiên để tái lập kết quả (mặc định 42)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--demo", action="store_true", help="mở menu chọn ví dụ và tự lưu kết quả")
+    mode.add_argument("--interactive", action="store_true", help="nhập mật khẩu rồi xem GA đoán qua từng thế hệ")
+    parser.add_argument("--output", type=Path, help="thư mục lưu report.txt, history.csv và result.json")
     # Đọc tham số người dùng nhập.
     args = parser.parse_args()
+    base = preset_config(args.preset)
+    args.target = base.target if args.target is None else args.target
+    args.charset = args.charset or next(key for key, alphabet in CHARSETS.items() if alphabet == base.alphabet)
+    if args.interactive:
+        try:
+            input_password(args)
+        except (EOFError, KeyboardInterrupt):
+            print("\nĐã thoát demo.")
+            return
+        except ValueError as exc:
+            parser.error(str(exc))
+    if args.demo:
+        try:
+            if not select_demo(args):
+                return
+        except (EOFError, KeyboardInterrupt):
+            print("\nĐã thoát demo.")
+            return
     # Tạo cấu hình từ mật khẩu, tập ký tự và kích thước quần thể...
-    config = SearchConfig(target=args.target, alphabet=CHARSETS[args.charset], population_size=args.population,
+    config = replace(base, target=args.target, alphabet=CHARSETS[args.charset], population_size=args.population,
                           # ...xác suất lai ghép, đột biến và số thế hệ tối đa...
-                          crossover_rate=args.crossover, mutation_rate=args.mutation, max_generations=args.generations,
+                          crossover_rate=base.crossover_rate if args.crossover is None else args.crossover,
+                          selection_method=args.selection or base.selection_method,
+                          crossover_method=args.crossover_method or base.crossover_method,
+                          elitism=base.elitism if args.elitism is None else args.elitism,
+                          mutation_rate=args.mutation, max_generations=args.generations, seed=args.seed,
                           # ...ngân sách N × (số thế hệ + 1) đủ cho mọi thế hệ, nên GA chỉ dừng khi tìm thấy hoặc hết thế hệ.
                           max_evaluations=args.population * (args.generations + 1))
-    # Bắt lỗi cấu hình để in thông báo gọn thay vì traceback.
+    # Kiểm tra cấu hình trước khi in input và tiến trình GA.
     try:
-        # Chạy GA.
-        result = run_search(config)
+        config.check()
     # Cấu hình sai (vd: tập ký tự thiếu ký tự của mật khẩu).
     except ValueError as exc:
         # In lỗi theo chuẩn argparse rồi thoát.
@@ -374,22 +597,32 @@ def main():
     print(f"Mật khẩu mục tiêu: {config.target} (L = {length}, tập {size} ký tự, không gian {size}^{length} ≈ {size ** length:.1e} chuỗi)")
     # In các tham số GA đang dùng.
     print(f"Tham số: N = {config.population_size}, lai ghép {config.crossover_rate}, đột biến μ = {config.mutation_rate}, "
-          # Các tham số cố định.
-          f"tối đa {config.max_generations} thế hệ, tournament k = {config.tournament_size}, elitism {config.elitism}, seed {config.seed}\n")
+          # Tham số chọn lọc, elitism và seed.
+          f"tối đa {config.max_generations} thế hệ, {SELECTIONS[config.selection_method]}, "
+          f"{CROSSOVERS[config.crossover_method]}, elitism {config.elitism}, seed {config.seed}\n")
     # Độ rộng cột chuỗi: đủ chứa mật khẩu và tiêu đề cột.
     width = max(length, len("Chuỗi tốt nhất"))
     # In tiêu đề bảng từng thế hệ (giống các bảng thế hệ trong slide).
-    print(f"{'Thế hệ':>6}  {'Chuỗi tốt nhất':<{width}}  {'Fitness':>7}  {'TB quần thể':>11}  {'Số lần đánh giá':>15}")
-    # Mỗi thế hệ một dòng.
-    for snapshot in result.history:
+    print("Đúng vị trí: ^ = đúng, . = sai. TB quần thể là fitness trung bình; thế hệ 0 là lúc khởi tạo.\n")
+    print(f"{'Thế hệ':>6}  {'Chuỗi tốt nhất':<{width}}  {'Đúng vị trí':<{width}}  {'Fitness':>7}  {'TB quần thể':>11}  {'Số lần đánh giá':>15}")
+    # Callback in ngay khi GA hoàn thành từng thế hệ.
+    def show_generation(snapshot):
         # Thế hệ, chuỗi tốt nhất và fitness dạng "số ký tự đúng / L"...
-        print(f"{snapshot.generation:>6}  {snapshot.best:<{width}}  {f'{snapshot.best_fitness}/{length}':>7}  "
+        print(f"{snapshot.generation:>6}  {snapshot.best:<{width}}  {match_positions(snapshot.best, config.target):<{width}}  {f'{snapshot.best_fitness}/{length}':>7}  "
               # ...fitness trung bình của quần thể và tổng số lần đánh giá.
-              f"{snapshot.mean_fitness:>11.2f}  {snapshot.evaluations:>15,}")
-    # In output cuối: lý do dừng, chuỗi tốt nhất, fitness, số thế hệ và số lần đánh giá.
-    print(f"\nKết quả: {STOP_REASONS[result.stop_reason]} · chuỗi tốt nhất {result.best} · fitness {result.best_fitness}/{length} · "
-          # Số thế hệ và tổng số lần đánh giá fitness.
-          f"{result.generations} thế hệ · {result.evaluations:,} lần đánh giá")
+              f"{snapshot.mean_fitness:>11.2f}  {snapshot.evaluations:>15,}", flush=True)
+    result = run_search(config, on_generation=show_generation, capture_details=args.details)
+    print("\n" + format_result(result))
+    # Menu demo tự tạo thư mục riêng; khi chạy bằng tham số, chỉ lưu nếu có --output.
+    destination = args.output
+    if (args.demo or args.interactive) and destination is None:
+        destination = Path("outputs") / datetime.now().strftime("demo_%Y%m%d_%H%M%S_%f")
+    if destination is not None:
+        try:
+            export_result(result, destination)
+        except OSError as exc:
+            parser.exit(1, f"Không lưu được kết quả: {exc}\n")
+        print(f"\nĐã lưu vào {destination.resolve()} (report.txt, history.csv, result.json)")
 
 
 # Chỉ chạy main() khi file được chạy trực tiếp, không chạy khi experiments.py import file này.
