@@ -131,7 +131,7 @@ Mỗi thư mục thực nghiệm chứa:
 
 Đọc tỷ lệ thành công trước, sau đó đọc chi phí. Trung bình số đánh giá tính cả lần thất bại; trung vị khi thành công chỉ tính các lần tìm thấy. Số thế hệ không phải số lần đánh giá. Với N=100 và elitism=2, thế hệ đầy đủ sau khởi tạo chỉ chấm 98 cá thể mới; thế hệ cuối có thể dừng giữa chừng.
 
-Các kết quả của lượt kiểm tra này được lưu sẵn trong [outputs/review_20261109_2254](../outputs/review_20261109_2254), gồm `compare`, `sweep`, `small`, `demo`, `limit`, `hello`, `menu` và log kiểm tra CLI. Thư mục `outputs` bị Git bỏ qua; khi đóng gói nộp bài cần chủ động kèm các kết quả muốn sử dụng.
+Các số liệu ở mục này tái lập được bằng các lệnh bên trên. Bằng chứng cho bảng thực nghiệm trong báo cáo Word nằm ở `outputs/report_20261110` (`runs.csv`, `summary.csv`, `manifest.json`, `tests.txt` và script `collect_results.py`). Thư mục `outputs` bị Git bỏ qua; khi đóng gói nộp bài cần chủ động kèm thư mục này.
 
 ## 5. Bố cục báo cáo đề xuất
 
