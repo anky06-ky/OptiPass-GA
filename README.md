@@ -42,7 +42,7 @@ Nhập mật khẩu rồi quan sát GA đoán qua từng thế hệ trong termin
 .\.venv\Scripts\python.exe -m optipass.genetic_algorithm --interactive
 ```
 
-Nhập mật khẩu, chọn tập ký tự (`alnum` cho chữ/số, `digits` cho số, `ascii` nếu có dấu câu/dấu cách). Mỗi thế hệ được in ngay khi GA tính xong và kết quả tự lưu trong `outputs`. Mật khẩu nhập vào dùng làm đáp án cho hàm fitness; chuỗi đoán vẫn do khởi tạo, chọn lọc, lai ghép và đột biến tạo ra.
+Nhập mật khẩu, chọn tập ký tự (`alnum` cho chữ/số, `digits` cho số, `ascii` nếu có dấu câu/dấu cách, `vietnamese` nếu có chữ tiếng Việt có dấu). Mỗi thế hệ được in ngay khi GA tính xong và kết quả tự lưu trong `outputs`. Mật khẩu nhập vào dùng làm đáp án cho hàm fitness; chuỗi đoán vẫn do khởi tạo, chọn lọc, lai ghép và đột biến tạo ra.
 
 Nếu muốn chọn ví dụ có sẵn:
 
@@ -244,7 +244,7 @@ Bản demo hiện tại còn hiển thị cột **Đúng vị trí** (`^` đúng
 | Tham số | Ý nghĩa | Mặc định |
 | --- | --- | --- |
 | `--target` | Mật khẩu mục tiêu (dữ liệu giả lập) | `Hello World` |
-| `--charset` | Tập ký tự: `digits` (10), `lowercase` (26), `alnum` (62), `ascii` (95, có dấu cách) | `ascii` |
+| `--charset` | Tập ký tự: `digits` (10), `lowercase` (26), `alnum` (62), `ascii` (95, có dấu cách), `vietnamese` (229, thêm chữ có dấu) | `ascii`; mật khẩu có dấu tự chuyển `vietnamese` |
 | `--population` | Kích thước quần thể N | 100 |
 | `--crossover` | Xác suất lai ghép | 0.85 |
 | `--mutation` | Xác suất đột biến μ cho mỗi ký tự | 0.04 |
@@ -253,6 +253,12 @@ Bản demo hiện tại còn hiển thị cột **Đúng vị trí** (`^` đúng
 | `--demo` | Mở menu 4 ví dụ, tự lưu kết quả | tắt |
 | `--interactive` | Nhập mật khẩu và tập ký tự, theo dõi GA từng thế hệ, tự lưu kết quả | tắt |
 | `--output` | Thư mục lưu `report.txt`, `history.csv`, `result.json` | không lưu khi chạy thường |
+
+Mật khẩu tiếng Việt có dấu: tập ký tự tăng từ 95 lên 229 nên mỗi lần đột biến khó trúng ký tự đúng hơn, cần nhiều thế hệ hơn. Với seed 42, `Trần An Kỳ` cần 590 thế hệ (57,845 lần đánh giá), nên tăng giới hạn thế hệ:
+
+```powershell
+.\.venv\Scripts\python.exe -m optipass.genetic_algorithm --target "Trần An Kỳ" --generations 1000
+```
 
 Chọn `--preset slide|enhanced|legacy`. Có thể chỉnh `--selection roulette|tournament`, `--crossover-method one_point|uniform`, `--elitism E`, `--crossover p`. Thêm `--details` để JSON lưu cả quần thể và ví dụ sinh con. Seed mặc định 42. Ngân sách được đặt bằng N × (số thế hệ + 1), nên GA chỉ dừng khi tìm thấy hoặc hết số thế hệ.
 
@@ -302,7 +308,7 @@ Thư mục kết quả có 3 file: `runs.csv` (mỗi lần chạy một dòng), 
 | Tham số | Ý nghĩa | Mặc định |
 | --- | --- | --- |
 | `--target` | Mật khẩu mục tiêu | `Hello World` |
-| `--charset` | Tập ký tự: `digits`, `lowercase`, `alnum`, `ascii` | `ascii` |
+| `--charset` | Tập ký tự: `digits`, `lowercase`, `alnum`, `ascii`, `vietnamese` | `ascii`; mật khẩu có dấu tự chuyển `vietnamese` |
 | `--repeats` | Số lần chạy mỗi cấu hình (seed 42, 43, …) | 30 |
 | `--budget` | Ngân sách số lần đánh giá fitness, dùng chung cho mọi thuật toán | 20000 |
 | `--population` | Kích thước quần thể N | 100 |

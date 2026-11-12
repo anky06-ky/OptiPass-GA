@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import tkinter as tk
+# unicodedata: chuẩn hoá chữ có dấu về dạng dựng sẵn (NFC) để mỗi chữ có dấu là 1 ký tự.
+import unicodedata
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -30,7 +32,8 @@ def make_config(values: dict[str, str]) -> SearchConfig:
         population = int(values["population"])
         base = preset_config(values.get("preset", "enhanced"))
         config = replace(base,
-            target=values["target"], alphabet=CHARSETS[values["charset"]],
+            # Mật khẩu (chuẩn hoá NFC) và tập ký tự người dùng chọn.
+            target=unicodedata.normalize("NFC", values["target"]), alphabet=CHARSETS[values["charset"]],
             population_size=population, mutation_rate=float(values["mutation"].replace(",", ".")),
             crossover_rate=float(values["crossover"].replace(",", ".")),
             max_generations=int(values["generations"]), seed=int(values["seed"]),
@@ -159,7 +162,8 @@ class OptiPassApp:
         self.stop_button.pack(side="left", padx=8)
         self.save_button = ttk.Button(actions, text="Lưu kết quả", command=self.save, state="disabled")
         self.save_button.pack(side="left")
-        ttk.Label(actions, text="alnum: chữ + số · digits: số · lowercase: chữ thường · ascii: thêm dấu câu/dấu cách",
+        ttk.Label(actions, text="alnum: chữ + số · digits: số · lowercase: chữ thường · ascii: thêm dấu câu/dấu cách"
+                                " · vietnamese: thêm chữ có dấu",
                   font=("Segoe UI", 9), foreground="#596678").pack(side="left", padx=16)
 
         current = ttk.Frame(body)

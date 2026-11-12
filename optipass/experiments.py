@@ -12,6 +12,8 @@ import argparse
 import csv
 # sys: đổi bảng mã đầu ra sang UTF-8 để in tiếng Việt trên Windows.
 import sys
+# unicodedata: chuẩn hoá chữ có dấu về dạng dựng sẵn (NFC) để mỗi chữ có dấu là 1 ký tự.
+import unicodedata
 # replace: sao chép cấu hình và đổi vài trường (seed, N, μ).
 from dataclasses import replace
 # datetime: đặt tên thư mục kết quả theo thời gian.
@@ -25,7 +27,7 @@ from statistics import mean, median
 from matplotlib.figure import Figure
 
 # Lấy các thành phần chính từ genetic_algorithm.py.
-from .genetic_algorithm import ALGORITHMS, CHARSETS, PRESETS, SearchConfig, preset_config, run_search
+from .genetic_algorithm import ALGORITHMS, CHARSETS, PRESETS, SearchConfig, charset_for, preset_config, run_search
 
 
 # Mặc định chỉ đánh giá GA, đúng trọng tâm đồ án đoán mật khẩu.
@@ -204,7 +206,7 @@ def main():
     parser.add_argument("--preset", choices=PRESETS, default="enhanced", help="cấu hình mẫu: slide, enhanced hoặc legacy")
     # Chuỗi mục tiêu.
     parser.add_argument("--target", help="mật khẩu mục tiêu (mặc định theo preset)")
-    # Tập ký tự: digits, lowercase, alnum hoặc ascii.
+    # Tập ký tự: digits, lowercase, alnum, ascii hoặc vietnamese.
     parser.add_argument("--charset", choices=CHARSETS, help="tập ký tự (mặc định theo preset)")
     # Số lần chạy mỗi cấu hình.
     parser.add_argument("--repeats", type=int, default=30, help="số lần chạy mỗi cấu hình (mặc định 30)")
@@ -226,8 +228,12 @@ def main():
     args = parser.parse_args()
     # Tạo cấu hình gốc từ các tham số.
     base = preset_config(args.preset)
-    config = replace(base, target=base.target if args.target is None else args.target,
-                          alphabet=CHARSETS[args.charset] if args.charset else base.alphabet, max_evaluations=args.budget,
+    # Mật khẩu: lấy từ --target hoặc của preset, chuẩn hoá chữ có dấu về dạng NFC.
+    target = unicodedata.normalize("NFC", base.target if args.target is None else args.target)
+    # Không ghi --charset thì dùng tập của preset; mật khẩu có ký tự ngoài tập đó thì tự đổi sang tập đủ chứa.
+    config = replace(base, target=target, alphabet=CHARSETS[args.charset or charset_for(target, base.alphabet)],
+                          # Ngân sách đánh giá dùng chung cho mọi thuật toán.
+                          max_evaluations=args.budget,
                           # N và μ của GA.
                           population_size=args.population, mutation_rate=args.mutation)
     # Kiểm tra input trước khi chạy lâu; sai thì in lỗi gọn rồi thoát.

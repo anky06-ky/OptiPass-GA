@@ -1,11 +1,12 @@
 """Regression checks for generation streaming and password input."""
 
+import unicodedata
 import unittest
 from argparse import Namespace
 from dataclasses import replace
 from unittest.mock import patch
 
-from optipass.genetic_algorithm import CHARSETS, SearchConfig, input_password, run_search
+from optipass.genetic_algorithm import CHARSETS, SearchConfig, charset_for, input_password, run_search
 
 
 class GADemoTests(unittest.TestCase):
@@ -54,6 +55,25 @@ class GADemoTests(unittest.TestCase):
         self.assertEqual(args.target, " Hello World ")
         self.assertEqual(args.charset, "ascii")
         self.assertFalse(set(args.target) - set(CHARSETS[args.charset]))
+
+    def test_vietnamese_password_uses_vietnamese_charset_and_is_found(self):
+        # Gõ kiểu Unicode tổ hợp (NFD) vẫn được chuẩn hoá về 1 ký tự cho mỗi chữ có dấu.
+        args = Namespace(target="Opti2026", charset="alnum")
+        with patch("builtins.input", side_effect=[unicodedata.normalize("NFD", "Trần An Kỳ"), ""]), \
+                patch("builtins.print"):
+            input_password(args)
+        self.assertEqual(args.target, "Trần An Kỳ")
+        self.assertEqual(args.charset, "vietnamese")
+        self.assertEqual(len(set(CHARSETS["vietnamese"])), len(CHARSETS["vietnamese"]))
+        self.assertEqual(len(CHARSETS["vietnamese"]), 229)
+        # Mật khẩu không dấu giữ nguyên tập cũ, nên các số liệu đã báo cáo không đổi.
+        self.assertEqual(charset_for("Hello World", CHARSETS["ascii"]), "ascii")
+        self.assertEqual(charset_for("Hello World", CHARSETS["alnum"]), "ascii")
+        with self.assertRaisesRegex(ValueError, "vietnamese"):
+            SearchConfig(target="Trần An Kỳ").check()
+        config = replace(SearchConfig(), target="Kỳ Hải", alphabet=CHARSETS["vietnamese"],
+                         max_generations=2000, max_evaluations=100 * 2001)
+        self.assertTrue(run_search(config).success)
 
 
 if __name__ == "__main__":

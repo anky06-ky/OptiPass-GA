@@ -13,6 +13,8 @@ import csv
 import json
 # sys: đổi bảng mã đầu ra sang UTF-8 để in được tiếng Việt trên Windows.
 import sys
+# unicodedata: chuẩn hoá chữ có dấu về dạng dựng sẵn (NFC) để mỗi chữ có dấu là đúng 1 ký tự.
+import unicodedata
 # dataclass: tạo lớp chứa dữ liệu.
 from dataclasses import asdict, dataclass, replace
 # datetime và Path: tạo thư mục kết quả riêng cho mỗi lần demo.
@@ -27,6 +29,8 @@ from string import ascii_letters, ascii_lowercase, digits, punctuation
 from typing import Callable
 
 
+# 67 chữ thường tiếng Việt có dấu: ă, â, đ, ê, ô, ơ, ư và 12 nguyên âm × 5 thanh (huyền, sắc, hỏi, ngã, nặng).
+VIETNAMESE_LOWER = "àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ"
 # Các tập ký tự (alphabet A) có thể chọn.
 CHARSETS = {
     # 10 chữ số 0–9.
@@ -37,6 +41,8 @@ CHARSETS = {
     "alnum": ascii_letters + digits,
     # 95 ký tự ASCII in được: chữ, số, dấu câu và dấu cách (mặc định).
     "ascii": ascii_letters + digits + punctuation + " ",
+    # 229 ký tự: 95 ký tự ASCII ở trên + 134 chữ tiếng Việt có dấu (thường và hoa).
+    "vietnamese": ascii_letters + digits + punctuation + " " + VIETNAMESE_LOWER + VIETNAMESE_LOWER.upper(),
 }
 # Mã thuật toán -> tên tiếng Việt.
 ALGORITHMS = {
@@ -64,11 +70,27 @@ CROSSOVERS = {"one_point": "Lai một điểm", "uniform": "Lai ghép đều"}
 PRESETS = {"slide": "Theo slide 12", "enhanced": "Nâng cấp nhẹ", "legacy": "Cấu hình cũ"}
 
 
+# Tên tập ký tự nhỏ nhất chứa đủ mọi ký tự của chuỗi; không có tập nào thì trả về None.
+def smallest_charset(text: str) -> str | None:
+    # Các tập ký tự chứa đủ mọi ký tự của chuỗi.
+    fitting = [name for name, chars in CHARSETS.items() if set(text) <= set(chars)]
+    # Lấy tập ít ký tự nhất để không gian tìm kiếm |A|^L nhỏ nhất.
+    return min(fitting, key=lambda name: len(CHARSETS[name]), default=None)
+
+
+# Chọn tập ký tự cho mật khẩu khi người dùng không chỉ định: giữ tập đang dùng nếu đã đủ, thiếu thì đổi tập.
+def charset_for(text: str, alphabet: str) -> str:
+    # Tên của tập ký tự đang dùng (ví dụ "ascii").
+    current = next(name for name, chars in CHARSETS.items() if chars == alphabet)
+    # Đủ ký tự thì giữ nguyên (kết quả cũ không đổi); thiếu thì lấy tập nhỏ nhất đủ (không có thì giữ để check() báo lỗi).
+    return current if set(text) <= set(alphabet) else smallest_charset(text) or current
+
+
 # Cấu hình một lần chạy; frozen=True: không sửa được sau khi tạo, tránh vô tình thay đổi giữa lúc chạy.
 @dataclass(frozen=True)
 class SearchConfig:
     # Chuỗi mục tiêu t (mật khẩu giả lập) cần tìm.
-    target: str = "Hello World"
+    target: str = "Trần An Kỳ"
     # Tập ký tự A được phép dùng để tạo chuỗi.
     alphabet: str = CHARSETS["ascii"]
     # Seed của bộ sinh ngẫu nhiên, giúp chạy lại ra cùng kết quả.
@@ -78,7 +100,7 @@ class SearchConfig:
     # Kích thước quần thể N (số cá thể mỗi thế hệ).
     population_size: int = 100
     # Số thế hệ tối đa của GA (không tính quần thể khởi tạo).
-    max_generations: int = 500
+    max_generations: int = 1000
     # Xác suất đột biến μ cho từng ký tự.
     mutation_rate: float = 0.04
     # Xác suất lai ghép mỗi lần tạo cá thể con.
@@ -100,8 +122,12 @@ class SearchConfig:
         missing = set(self.target) - set(self.alphabet)
         # Nếu thiếu thì không bao giờ tìm ra mục tiêu, nên báo lỗi ngay.
         if missing:
-            # Liệt kê các ký tự còn thiếu để người dùng chọn tập ký tự khác.
-            raise ValueError(f"Tập ký tự chưa chứa: {', '.join(repr(c) for c in sorted(missing))}.")
+            # Tìm tập ký tự nhỏ nhất chứa đủ mật khẩu để gợi ý.
+            suggestion = smallest_charset(self.target)
+            # Câu gợi ý: tên tập phù hợp, hoặc báo không có tập nào hỗ trợ.
+            hint = f"Hãy chọn tập {suggestion}." if suggestion else "Không có tập ký tự nào chứa đủ các ký tự này."
+            # Liệt kê các ký tự còn thiếu kèm gợi ý để người dùng chọn tập ký tự khác.
+            raise ValueError(f"Tập ký tự chưa chứa: {', '.join(repr(c) for c in sorted(missing))}. {hint}")
         # Phải được phép đánh giá ít nhất 1 lần.
         if self.max_evaluations < 1:
             # Báo lỗi ngân sách.
@@ -507,16 +533,22 @@ def input_password(args):
     """Read a demo target and alphabet without changing the GA operators."""
     print("\nGENETIC ALGORITHM — ĐOÁN MẬT KHẨU")
     print("Nhập mật khẩu đích để mô phỏng hàm chấm fitness số ký tự đúng vị trí.")
-    args.target = input(f"Mật khẩu mục tiêu [Enter = {args.target}]: ") or args.target
-    print("Tập ký tự: digits (0–9), lowercase (a–z), alnum (chữ và số), ascii (thêm dấu câu/dấu cách).")
+    # Chuẩn hoá chữ có dấu về dạng dựng sẵn (NFC) để mỗi chữ có dấu là 1 ký tự.
+    args.target = unicodedata.normalize("NFC", input(f"Mật khẩu mục tiêu [Enter = {args.target}]: ") or args.target)
+    # Ký tự ngoài mọi tập (vd: chữ Hán, emoji) thì GA không bao giờ sinh ra được, báo lỗi ngay.
+    if smallest_charset(args.target) is None:
+        # Báo lỗi để người dùng nhập lại mật khẩu.
+        raise ValueError("Mật khẩu có ký tự ngoài mọi tập ký tự; chỉ hỗ trợ ASCII và chữ tiếng Việt có dấu.")
+    # Gợi ý sẵn tập đủ chứa mật khẩu vừa nhập (vd: có dấu tiếng Việt -> vietnamese).
+    args.charset = charset_for(args.target, CHARSETS[args.charset])
+    print("Tập ký tự: digits (0–9), lowercase (a–z), alnum (chữ và số), ascii (thêm dấu câu/dấu cách), "
+          "vietnamese (thêm chữ có dấu).")
     while True:
         charset = input(f"Chọn tập ký tự [Enter = {args.charset}]: ").strip() or args.charset
         if charset not in CHARSETS:
-            print("Vui lòng chọn digits, lowercase, alnum hoặc ascii.")
+            print("Vui lòng chọn digits, lowercase, alnum, ascii hoặc vietnamese.")
         elif set(args.target) - set(CHARSETS[charset]):
             print("Tập ký tự này chưa chứa đủ ký tự của mật khẩu. Hãy chọn tập khác.")
-            if set(args.target) - set(CHARSETS["ascii"]):
-                raise ValueError("Demo hỗ trợ mật khẩu thuộc ASCII; hãy nhập lại mật khẩu không có dấu tiếng Việt.")
         else:
             args.charset = charset
             return
@@ -536,7 +568,9 @@ def main():
     # INPUT 1: mật khẩu mục tiêu.
     parser.add_argument("--target", help="mật khẩu mục tiêu (mặc định Hello World; legacy: Opti2026)")
     # INPUT 2: tập ký tự.
-    parser.add_argument("--charset", choices=CHARSETS, help="tập ký tự (mặc định ascii; legacy: alnum)")
+    parser.add_argument("--charset", choices=CHARSETS,
+                        # Lời giải thích khi gõ --help.
+                        help="tập ký tự (mặc định ascii; legacy: alnum; mật khẩu có dấu tự chuyển sang vietnamese)")
     # INPUT 3: kích thước quần thể N.
     parser.add_argument("--population", type=int, default=100, help="kích thước quần thể N (mặc định 100)")
     # INPUT 4: xác suất lai ghép.
@@ -557,8 +591,10 @@ def main():
     # Đọc tham số người dùng nhập.
     args = parser.parse_args()
     base = preset_config(args.preset)
-    args.target = base.target if args.target is None else args.target
-    args.charset = args.charset or next(key for key, alphabet in CHARSETS.items() if alphabet == base.alphabet)
+    # Mật khẩu: lấy từ --target hoặc của preset, chuẩn hoá chữ có dấu về dạng NFC.
+    args.target = unicodedata.normalize("NFC", base.target if args.target is None else args.target)
+    # Không ghi --charset thì dùng tập của preset; mật khẩu có ký tự ngoài tập đó thì tự đổi sang tập đủ chứa.
+    args.charset = args.charset or charset_for(args.target, base.alphabet)
     if args.interactive:
         try:
             input_password(args)
