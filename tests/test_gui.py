@@ -1,14 +1,39 @@
 """Check desktop configuration and worker completion/cancellation without Tk."""
 
 import unittest
+import unicodedata
 from queue import Queue
 from threading import Event, Thread
 
-from optipass.gui import DEFAULTS, OptiPassApp, make_config
-from optipass.genetic_algorithm import run_search
+from optipass.gui import AUTO_CHARSET, DEFAULTS, OptiPassApp, make_config
+from optipass.genetic_algorithm import CHARSETS, VIETNAMESE_LOWER, run_search
 
 
 class DesktopGATests(unittest.TestCase):
+    def test_auto_charset_accepts_all_vietnamese_uppercase_and_combining_accents(self):
+        for target in ["TRẦN AN KỲ", "ĐỖ THỊ ÁNH", " Trần An Kỳ ",
+                       VIETNAMESE_LOWER + VIETNAMESE_LOWER.upper()]:
+            for form in ("NFC", "NFD"):
+                with self.subTest(target=target, form=form):
+                    config = make_config({**DEFAULTS, "target": unicodedata.normalize(form, target)})
+                    self.assertEqual(config.target, target)
+                    self.assertEqual(config.alphabet, CHARSETS["vietnamese"])
+                    config.check()
+
+    def test_auto_charset_tracks_target_and_keeps_manual_choices(self):
+        self.assertEqual(DEFAULTS["charset"], AUTO_CHARSET)
+        for target, name in [("789", "digits"), ("abc", "lowercase"),
+                             ("Abc123", "alnum"), ("Tran An Ky", "ascii")]:
+            with self.subTest(target=target):
+                config = make_config({**DEFAULTS, "target": target})
+                self.assertEqual(config.alphabet, CHARSETS[name])
+        manual = make_config({**DEFAULTS, "target": "789", "charset": "vietnamese"})
+        self.assertEqual(manual.alphabet, CHARSETS["vietnamese"])
+        with self.assertRaisesRegex(ValueError, "vietnamese"):
+            make_config({**DEFAULTS, "target": "Ầ", "charset": "ascii"})
+        with self.assertRaisesRegex(ValueError, "chưa hỗ trợ"):
+            make_config({**DEFAULTS, "target": "🔑"})
+
     def test_form_keeps_target_spaces_and_accepts_decimal_comma(self):
         config = make_config({**DEFAULTS, "target": " Hello World ", "charset": "ascii", "mutation": "0,04"})
         self.assertEqual(config.target, " Hello World ")

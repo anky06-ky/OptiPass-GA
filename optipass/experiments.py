@@ -1,6 +1,7 @@
 """Đánh giá GA đoán mật khẩu và khảo sát tham số; có thể bật thêm thuật toán đối chứng.
 
-Chạy: python -m optipass.experiments   (xem tham số: python -m optipass.experiments --help)
+Bấm Run trong VS Code hoặc chạy: python optipass/experiments.py
+Vẫn hỗ trợ: python -m optipass.experiments   (xem tham số với --help)
 """
 
 # Cho phép ghi kiểu dữ liệu kiểu mới (vd: "list[dict]").
@@ -27,6 +28,11 @@ from statistics import mean, median
 from matplotlib.figure import Figure
 
 # Lấy các thành phần chính từ genetic_algorithm.py.
+if __name__ == "__main__" and not __package__:
+    # Khi bấm Run trực tiếp, thêm thư mục dự án để Python tìm được gói optipass.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    __package__ = "optipass"
+
 from .genetic_algorithm import ALGORITHMS, CHARSETS, PRESETS, SearchConfig, charset_for, preset_config, run_search
 
 

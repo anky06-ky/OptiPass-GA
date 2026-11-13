@@ -1,8 +1,9 @@
-"""Desktop demo: enter a target password and watch the existing GA evolve."""
+"""Giao diện demo GA. Bấm Run trong VS Code hoặc chạy: python optipass/gui.py."""
 
 from __future__ import annotations
 
 import tkinter as tk
+import sys
 # unicodedata: chuẩn hoá chữ có dấu về dạng dựng sẵn (NFC) để mỗi chữ có dấu là 1 ký tự.
 import unicodedata
 from dataclasses import replace
@@ -12,28 +13,56 @@ from queue import Empty, Queue
 from threading import Event, Thread
 from tkinter import ttk
 
+if __name__ == "__main__" and not __package__:
+    # Cho phép bấm Run trực tiếp mà vẫn nạp cùng một gói như lệnh python -m optipass.gui.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    __package__ = "optipass"
+
 from .genetic_algorithm import (
     CHARSETS, PRESETS, STOP_REASONS, SearchConfig, SearchResult, Snapshot,
-    export_result, match_positions, preset_config, roulette_probabilities, run_search,
+    export_result, match_positions, preset_config, roulette_probabilities, run_search, smallest_charset,
 )
 
 
 SPEEDS = {"200 ms / thế hệ": 0.2, "500 ms / thế hệ": 0.5, "Không chờ": 0.0}
+AUTO_CHARSET = "Tự động"
+CHARSET_DESCRIPTIONS = {
+    "digits": "chữ số 0–9",
+    "lowercase": "chữ thường a–z, không dấu",
+    "alnum": "chữ HOA/thường và số; không có dấu cách",
+    "ascii": "chữ HOA/thường không dấu, số, dấu câu và dấu cách",
+    "vietnamese": "chữ Việt HOA/thường có dấu, số, dấu câu và dấu cách",
+}
 DEFAULTS = {
-    "preset": "enhanced", "target": "Hello World", "charset": "ascii", "population": "100",
+    "preset": "enhanced", "target": "Hello World", "charset": AUTO_CHARSET, "population": "100",
     "mutation": "0.04", "crossover": "0.85", "generations": "500", "seed": "42",
     "elitism": "2",
 }
 
 
+def resolve_charset(target: str, choice: str) -> str:
+    """Resolve the automatic choice without changing a manually selected alphabet."""
+    if choice == AUTO_CHARSET:
+        name = smallest_charset(target)
+        if name is None:
+            raise ValueError("Mật khẩu có ký tự chưa hỗ trợ. Hiện hỗ trợ chữ tiếng Việt hoa/thường, "
+                             "số, dấu câu và dấu cách.")
+        return name
+    if choice not in CHARSETS:
+        raise ValueError("Hãy chọn Tự động hoặc một tập ký tự trong danh sách.")
+    return choice
+
+
 def make_config(values: dict[str, str]) -> SearchConfig:
     """Validate form values before starting a worker thread."""
+    target = unicodedata.normalize("NFC", values["target"])
+    charset = resolve_charset(target, values["charset"])
     try:
         population = int(values["population"])
         base = preset_config(values.get("preset", "enhanced"))
         config = replace(base,
             # Mật khẩu (chuẩn hoá NFC) và tập ký tự người dùng chọn.
-            target=unicodedata.normalize("NFC", values["target"]), alphabet=CHARSETS[values["charset"]],
+            target=target, alphabet=CHARSETS[charset],
             population_size=population, mutation_rate=float(values["mutation"].replace(",", ".")),
             crossover_rate=float(values["crossover"].replace(",", ".")),
             max_generations=int(values["generations"]), seed=int(values["seed"]),
@@ -96,13 +125,14 @@ class OptiPassApp:
         self.config: SearchConfig | None = None
         self.history: list[Snapshot] = []
         self.variables = {key: tk.StringVar(value=value) for key, value in DEFAULTS.items()}
+        self.charset_hint = tk.StringVar()
         self.preset_label = tk.StringVar(value=PRESETS[DEFAULTS["preset"]])
         self.mode_description = tk.StringVar()
         self.generation_choice = tk.StringVar(value="0")
         self.follow_latest = tk.BooleanVar(value=True)
         self.population_summary = tk.StringVar(value="Quần thể sẽ xuất hiện sau khi khởi tạo.")
         self.speed = tk.StringVar(value=next(iter(SPEEDS)))
-        self.status = tk.StringVar(value="Nhập mật khẩu mục tiêu, chọn tập ký tự và bấm Chạy GA.")
+        self.status = tk.StringVar(value="Nhập mật khẩu mục tiêu rồi bấm Chạy GA. Tập ký tự được tự nhận diện.")
         self.best = tk.StringVar(value="—")
         self.matches = tk.StringVar(value="^ đúng vị trí · . chưa đúng")
         self.metrics = tk.StringVar(value="Fitness: —     Thế hệ: —     Số lần đánh giá: —")
@@ -142,7 +172,7 @@ class OptiPassApp:
         for column in range(6):
             form.columnconfigure(column, weight=1)
         self.password_entry = self.field(form, "Mật khẩu mục tiêu", "target", 0, 0, span=3)
-        self.field(form, "Tập ký tự", "charset", 0, 3, span=1, choices=list(CHARSETS))
+        self.field(form, "Tập ký tự", "charset", 0, 3, span=1, choices=[AUTO_CHARSET, *CHARSETS])
         ttk.Label(form, text="Nhịp hiển thị").grid(row=0, column=4, columnspan=2, sticky="w")
         speed = ttk.Combobox(form, textvariable=self.speed, values=list(SPEEDS), state="readonly", width=20)
         speed.grid(row=1, column=4, columnspan=2, sticky="ew", padx=(0, 8), pady=(4, 10))
@@ -153,6 +183,9 @@ class OptiPassApp:
             ("Giữ tốt nhất E", "elitism"),
         ]):
             self.field(form, label, key, 2, column)
+        ttk.Label(form, textvariable=self.charset_hint, wraplength=1040,
+                  font=("Segoe UI", 9), foreground="#596678").grid(
+                      row=4, column=0, columnspan=6, sticky="ew", pady=(0, 6))
 
         actions = ttk.Frame(body)
         actions.grid(row=2, column=0, sticky="ew", pady=(3, 8))
@@ -162,9 +195,6 @@ class OptiPassApp:
         self.stop_button.pack(side="left", padx=8)
         self.save_button = ttk.Button(actions, text="Lưu kết quả", command=self.save, state="disabled")
         self.save_button.pack(side="left")
-        ttk.Label(actions, text="alnum: chữ + số · digits: số · lowercase: chữ thường · ascii: thêm dấu câu/dấu cách"
-                                " · vietnamese: thêm chữ có dấu",
-                  font=("Segoe UI", 9), foreground="#596678").pack(side="left", padx=16)
 
         current = ttk.Frame(body)
         self.current_panel = current
@@ -212,7 +242,29 @@ class OptiPassApp:
                   font=("Segoe UI", 9), foreground="#596678").grid(row=6, column=0, sticky="w")
         self.password_entry.focus_set()
         self.update_mode_description()
+        self.variables["target"].trace_add("write", self.update_charset_hint)
+        self.variables["charset"].trace_add("write", self.update_charset_hint)
+        self.update_charset_hint()
         root.after(40, self.poll)
+
+    def update_charset_hint(self, *_):
+        target = unicodedata.normalize("NFC", self.variables["target"].get())
+        if not target:
+            self.charset_hint.set("Nhập mật khẩu để tự nhận diện tập ký tự, gồm chữ Việt HOA/thường có dấu.")
+            return
+        try:
+            name = resolve_charset(target, self.variables["charset"].get())
+        except ValueError as exc:
+            self.charset_hint.set(str(exc))
+            return
+        missing = set(target) - set(CHARSETS[name])
+        if missing:
+            names = ", ".join("dấu cách" if char == " " else repr(char) for char in sorted(missing))
+            self.charset_hint.set(f"Tập {name} thiếu: {names}. Chọn Tự động để nhận diện tập phù hợp.")
+            return
+        prefix = "Tự nhận diện" if self.variables["charset"].get() == AUTO_CHARSET else "Đang dùng"
+        self.charset_hint.set(f"{prefix}: {name} ({len(CHARSETS[name])} ký tự) · "
+                              f"{CHARSET_DESCRIPTIONS[name]}. Phân biệt chữ HOA/thường.")
 
     def update_mode_description(self):
         self.mode_description.set("Mẫu: roulette · bỏ lai ghép · E=0 (slide 12)" if
@@ -228,7 +280,7 @@ class OptiPassApp:
     def apply_preset(self, _=None):
         name = next(key for key in ("slide", "enhanced") if PRESETS[key] == self.preset_label.get())
         config = preset_config(name)
-        for key, value in {"preset": name, "target": config.target, "charset": "ascii",
+        for key, value in {"preset": name, "target": config.target, "charset": AUTO_CHARSET,
                            "crossover": str(config.crossover_rate), "elitism": str(config.elitism)}.items():
             self.variables[key].set(value)
         self.update_mode_description()

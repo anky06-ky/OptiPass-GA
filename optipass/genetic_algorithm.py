@@ -1,6 +1,7 @@
 """Giải thuật di truyền (GA) tìm chuỗi mật khẩu mục tiêu đã biết trước (mô phỏng, không dò mật khẩu thật).
 
-Chạy thử: python -m optipass.genetic_algorithm   (xem tham số: python -m optipass.genetic_algorithm --help)
+Bấm Run trong VS Code hoặc chạy: python optipass/genetic_algorithm.py để nhập mật khẩu.
+Chạy tự động với cấu hình có sẵn: python -m optipass.genetic_algorithm
 """
 
 # Cho phép ghi kiểu dữ liệu kiểu mới (vd: "int | None") trên mọi bản Python 3.
@@ -89,8 +90,8 @@ def charset_for(text: str, alphabet: str) -> str:
 # Cấu hình một lần chạy; frozen=True: không sửa được sau khi tạo, tránh vô tình thay đổi giữa lúc chạy.
 @dataclass(frozen=True)
 class SearchConfig:
-    # Chuỗi mục tiêu t (mật khẩu giả lập) cần tìm.
-    target: str = "Trần An Kỳ"
+    # Chuỗi mục tiêu t (mật khẩu giả lập) cần tìm; phải nằm trong tập ascii mặc định bên dưới.
+    target: str = "Hello World"
     # Tập ký tự A được phép dùng để tạo chuỗi.
     alphabet: str = CHARSETS["ascii"]
     # Seed của bộ sinh ngẫu nhiên, giúp chạy lại ra cùng kết quả.
@@ -100,7 +101,7 @@ class SearchConfig:
     # Kích thước quần thể N (số cá thể mỗi thế hệ).
     population_size: int = 100
     # Số thế hệ tối đa của GA (không tính quần thể khởi tạo).
-    max_generations: int = 1000
+    max_generations: int = 800
     # Xác suất đột biến μ cho từng ký tự.
     mutation_rate: float = 0.04
     # Xác suất lai ghép mỗi lần tạo cá thể con.
@@ -532,30 +533,65 @@ def select_demo(args):
 def input_password(args):
     """Read a demo target and alphabet without changing the GA operators."""
     print("\nGENETIC ALGORITHM — ĐOÁN MẬT KHẨU")
-    print("Nhập mật khẩu đích để mô phỏng hàm chấm fitness số ký tự đúng vị trí.")
+    print("BƯỚC 1/2: Nhập mật khẩu để chương trình mô phỏng quá trình tìm kiếm.")
     # Chuẩn hoá chữ có dấu về dạng dựng sẵn (NFC) để mỗi chữ có dấu là 1 ký tự.
     args.target = unicodedata.normalize("NFC", input(f"Mật khẩu mục tiêu [Enter = {args.target}]: ") or args.target)
     # Ký tự ngoài mọi tập (vd: chữ Hán, emoji) thì GA không bao giờ sinh ra được, báo lỗi ngay.
-    if smallest_charset(args.target) is None:
+    suggested = smallest_charset(args.target)
+    # Không có tập nào chứa đủ ký tự của mật khẩu.
+    if suggested is None:
         # Báo lỗi để người dùng nhập lại mật khẩu.
         raise ValueError("Mật khẩu có ký tự ngoài mọi tập ký tự; chỉ hỗ trợ ASCII và chữ tiếng Việt có dấu.")
-    # Gợi ý sẵn tập đủ chứa mật khẩu vừa nhập (vd: có dấu tiếng Việt -> vietnamese).
-    args.charset = charset_for(args.target, CHARSETS[args.charset])
-    print("Tập ký tự: digits (0–9), lowercase (a–z), alnum (chữ và số), ascii (thêm dấu câu/dấu cách), "
-          "vietnamese (thêm chữ có dấu).")
+    # Tự chọn tập nhỏ nhất đủ chứa mật khẩu vừa nhập, thay vì giữ tập của ví dụ trước.
+    args.charset = suggested
+    # In hướng dẫn bước 2: chọn tập ký tự (không phải nhập lại mật khẩu).
+    print("\nBƯỚC 2/2: Chọn các ký tự GA được phép dùng để tạo chuỗi đoán.")
+    # Nhắc rằng chỉ cần nhấn Enter là đủ.
+    print("Chỉ cần nhấn Enter: chương trình tự chọn tập phù hợp với mật khẩu vừa nhập.")
+    # Tránh việc người dùng gõ lại mật khẩu ở bước này.
+    print("Không cần nhập lại mật khẩu ở bước này.")
+    # In danh sách 5 tập ký tự đánh số 1–5.
+    print("Nếu muốn tự chọn, nhập một số:")
+    # Tập 1: digits.
+    print("  1. Chỉ số 0–9")
+    # Tập 2: lowercase.
+    print("  2. Chỉ chữ thường a–z, không dấu")
+    # Tập 3: alnum.
+    print("  3. Chữ hoa, chữ thường và số; KHÔNG có dấu cách")
+    # Tập 4: ascii.
+    print("  4. Chữ, số, dấu câu và dấu cách; không có chữ tiếng Việt có dấu")
+    # Tập 5: vietnamese.
+    print("  5. Tất cả các ký tự trên và chữ tiếng Việt có dấu")
+    # Ghép số 1–5 với tên tập theo đúng thứ tự trong CHARSETS.
+    choices = dict(zip(("1", "2", "3", "4", "5"), CHARSETS))
+    # Hỏi lại cho đến khi chọn được tập hợp lệ.
     while True:
-        charset = input(f"Chọn tập ký tự [Enter = {args.charset}]: ").strip() or args.charset
+        # Đọc lựa chọn, bỏ khoảng trắng thừa, đổi về chữ thường.
+        choice = input(f"Nhấn Enter để tự chọn ({args.charset}), hoặc nhập số 1–5: ").strip().lower()
+        # Số 1–5 đổi sang tên tập; gõ tên cũ (vd: ascii) vẫn được; Enter thì giữ tập tự chọn.
+        charset = choices.get(choice, choice) or args.charset
+        # Lựa chọn không phải tên tập ký tự nào.
         if charset not in CHARSETS:
-            print("Vui lòng chọn digits, lowercase, alnum, ascii hoặc vietnamese.")
-        elif set(args.target) - set(CHARSETS[charset]):
-            print("Tập ký tự này chưa chứa đủ ký tự của mật khẩu. Hãy chọn tập khác.")
+            # Nhắc người dùng đang ở bước chọn tập ký tự.
+            print("Bạn đang chọn tập ký tự, không phải nhập mật khẩu. Nhấn Enter để tự chọn, hoặc nhập số 1–5.")
+        # Tập vừa chọn thiếu ký tự của mật khẩu (walrus := vừa gán vừa kiểm tra).
+        elif missing := set(args.target) - set(CHARSETS[charset]):
+            # Liệt kê ký tự còn thiếu, ghi rõ "dấu cách" cho dễ đọc.
+            names = ", ".join("dấu cách" if char == " " else repr(char) for char in sorted(missing))
+            # Báo thiếu và gợi ý nhấn Enter để dùng tập phù hợp.
+            print(f"Lựa chọn này thiếu: {names}. Nhấn Enter để dùng tập phù hợp ({args.charset}).")
+        # Tập hợp lệ và đủ ký tự.
         else:
+            # Lưu tập đã chọn.
             args.charset = charset
+            # Báo tập đã chọn và số ký tự |A| rồi bắt đầu chạy.
+            print(f"\nĐã chọn tập {charset} ({len(CHARSETS[charset])} ký tự). Bắt đầu chạy GA...\n")
+            # Thoát hàm, quay về main() để chạy GA.
             return
 
 
 # Chạy thử GA một lần và in bảng từng thế hệ: python -m optipass.genetic_algorithm
-def main():
+def main(argv: list[str] | None = None):
     # Đặt đầu ra và thông báo lỗi sang UTF-8 để in đúng tiếng Việt trên Windows.
     if hasattr(sys.stdout, "reconfigure"):
         # Đổi bảng mã đầu ra.
@@ -589,7 +625,7 @@ def main():
     mode.add_argument("--interactive", action="store_true", help="nhập mật khẩu rồi xem GA đoán qua từng thế hệ")
     parser.add_argument("--output", type=Path, help="thư mục lưu report.txt, history.csv và result.json")
     # Đọc tham số người dùng nhập.
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     base = preset_config(args.preset)
     # Mật khẩu: lấy từ --target hoặc của preset, chuẩn hoá chữ có dấu về dạng NFC.
     args.target = unicodedata.normalize("NFC", base.target if args.target is None else args.target)
@@ -663,5 +699,6 @@ def main():
 
 # Chỉ chạy main() khi file được chạy trực tiếp, không chạy khi experiments.py import file này.
 if __name__ == "__main__":
-    # Gọi hàm chính.
-    main()
+    # Bấm Run vào file này sẽ hỏi mật khẩu; lệnh -m và các tham số cũ vẫn dùng như trước.
+    direct_run = not __package__ and len(sys.argv) == 1
+    main(["--interactive"] if direct_run else None)

@@ -2,11 +2,38 @@
 
 Đồ án Nhập môn Tối ưu hoá, đề 5 (Đoán mật khẩu). Đây là mô phỏng: chương trình biết trước mật khẩu để chấm điểm từng chuỗi đoán, không dò mật khẩu thật.
 
+## Chạy nhanh, không cần gõ lệnh
+
+1. Mở thư mục dự án bằng File Explorer và nhấp đúp **[CHAY-GA.cmd](CHAY-GA.cmd)**.
+2. Nhập mật khẩu muốn mô phỏng, rồi nhấn **Enter**.
+3. Ở bước chọn tập ký tự, nhấn **Enter lần nữa** để chương trình tự chọn tập chứa đủ ký tự của mật khẩu. Không nhập lại mật khẩu ở bước này.
+
+Chương trình chạy GA, hiển thị kết quả và tự lưu vào `outputs`. Cửa sổ giữ mở để đọc kết quả; nhấn phím bất kỳ để đóng. Nếu muốn có nút bấm và biểu đồ, dùng giao diện ở mục bên dưới.
+
+## Chạy riêng từng file Python trong VS Code
+
+Mở file muốn chạy, bấm nút **▶ Run Python File** ở góc trên bên phải. Chọn môi trường `.venv` của dự án nếu VS Code hỏi Python interpreter.
+
+- **[genetic_algorithm.py](optipass/genetic_algorithm.py):** hỏi mật khẩu trong terminal; nhập mật khẩu rồi nhấn Enter, nhấn Enter lần nữa để tự chọn tập ký tự và chạy GA.
+- **[gui.py](optipass/gui.py):** mở cửa sổ có nút **Chạy GA**, biểu đồ và lịch sử thế hệ.
+- **[experiments.py](optipass/experiments.py):** chạy GA 30 lần với các seed khác nhau, in bảng thống kê và lưu CSV/ảnh biểu đồ trong `outputs`. File này chạy thực nghiệm tự động, không hỏi nhập mật khẩu.
+- **[OptiPass-GA.py](OptiPass-GA.py):** mở cùng giao diện như `gui.py`.
+
+File `__init__.py` dùng để khai báo gói Python; các file trong `tests/` dùng để kiểm thử.
+
+Nếu muốn gõ lệnh, các file chính cũng chạy trực tiếp được từ thư mục dự án:
+
+```powershell
+python optipass/genetic_algorithm.py
+python optipass/gui.py
+python optipass/experiments.py
+```
+
+Chạy từng lệnh riêng theo chức năng cần dùng. Với `experiments.py`, có thể thêm `--repeats 3` để thử nhanh. Các lệnh `python -m optipass.<tên module>` bên dưới vẫn hoạt động.
+
 **Trọng tâm đồ án:** dùng Genetic Algorithm để đoán mật khẩu. Demo chính cần thể hiện mật khẩu mục tiêu, quần thể các chuỗi đoán, fitness, chọn lọc, lai ghép, đột biến và quá trình tiến hóa đến khi tìm thấy hoặc chạm giới hạn. Phần thực nghiệm mặc định chỉ chạy GA; các thuật toán khác là đối chứng tùy chọn.
 
-**Cập nhật 10/11/2026 theo Buổi 8:** mặc định dùng `Hello World`, chọn lọc roulette và lai một điểm. Có chế độ **Theo slide 12** bỏ lai ghép và **Nâng cấp nhẹ** thêm lai một điểm, elitism. Xem [hướng dẫn chạy và đối chiếu báo cáo](docs/HUONG-DAN-CHAY.md) và [báo cáo Word đã hoàn thiện](docs/BAO-CAO-OptiPass-GA.docx). Báo cáo dùng trang bìa mẫu, đã điền thông tin nhóm, lớp và giảng viên Trần Ngọc Việt; bản mẫu gốc được giữ trong `docs/`.
-
-Đọc [giải thích đồ án và kịch bản thuyết trình](docs/giai-thich-do-an.md) nếu muốn hiểu từ đầu bằng ngôn ngữ dễ đọc.
+**Cập nhật 10/11/2026 theo Buổi 8:** mặc định dùng `Hello World`, chọn lọc roulette và lai một điểm. Có chế độ **Theo slide 12** bỏ lai ghép và **Nâng cấp nhẹ** thêm lai một điểm, elitism. Xem [báo cáo Word hoàn chỉnh](docs/261_71ITAI51403_01_DOANMH_De_5_TranAnKy_Nguyen_Hoang_Hai.docx).
 
 ## Luồng trình bày chính
 
@@ -26,7 +53,9 @@ Mở [OptiPass-GA.py](OptiPass-GA.py) bằng Python, hoặc chạy từ terminal
 .\.venv\Scripts\pythonw.exe -m optipass.gui
 ```
 
-Trong cửa sổ, nhập mật khẩu mục tiêu, chọn tập ký tự rồi bấm **Chạy GA**. Theo dõi chuỗi đoán, fitness, biểu đồ hội tụ và lịch sử từng thế hệ ngay trong cửa sổ. Dùng **Dừng** để kết thúc lần chạy hiện tại, **Chạy GA** để bắt đầu lần mới. Khi GA kết thúc, **Lưu kết quả** sẽ xuất `report.txt`, `history.csv`, `result.json` vào thư mục riêng `outputs/gui_<thời gian>`.
+Trong cửa sổ, nhập mật khẩu mục tiêu, để **Tập ký tự = Tự động** rồi bấm **Chạy GA**. Chương trình nhận diện chữ tiếng Việt có dấu cả hoa và thường, gồm dạng Unicode tổ hợp; ví dụ `TRẦN AN KỲ`, `ĐỖ THỊ ÁNH`. Dòng bên dưới cập nhật ngay tập ký tự đang dùng. Có thể chọn tập thủ công khi cần thực nghiệm; chương trình phân biệt chữ hoa/thường và giữ nguyên dấu cách trong mật khẩu.
+
+Theo dõi chuỗi đoán, fitness, biểu đồ hội tụ và lịch sử từng thế hệ ngay trong cửa sổ. Dùng **Dừng** để kết thúc lần chạy hiện tại, **Chạy GA** để bắt đầu lần mới. Khi GA kết thúc, **Lưu kết quả** sẽ xuất `report.txt`, `history.csv`, `result.json` vào thư mục riêng `outputs/gui_<thời gian>`.
 
 Nhịp mặc định 200 ms/thế hệ giúp quan sát; có thể chọn 500 ms hoặc “Không chờ”. Nhịp hiển thị không làm đổi các toán tử hay kết quả GA. GUI dùng Tkinter có sẵn trong bản Python Windows đang kiểm tra, không cần thêm thư viện giao diện.
 
@@ -42,7 +71,7 @@ Nhập mật khẩu rồi quan sát GA đoán qua từng thế hệ trong termin
 .\.venv\Scripts\python.exe -m optipass.genetic_algorithm --interactive
 ```
 
-Nhập mật khẩu, chọn tập ký tự (`alnum` cho chữ/số, `digits` cho số, `ascii` nếu có dấu câu/dấu cách, `vietnamese` nếu có chữ tiếng Việt có dấu). Mỗi thế hệ được in ngay khi GA tính xong và kết quả tự lưu trong `outputs`. Mật khẩu nhập vào dùng làm đáp án cho hàm fitness; chuỗi đoán vẫn do khởi tạo, chọn lọc, lai ghép và đột biến tạo ra.
+Nhập mật khẩu rồi nhấn **Enter** ở bước chọn tập ký tự để chương trình tự chọn tập phù hợp. Có thể nhập số **1–5** theo hướng dẫn nếu muốn tự chọn; tên cũ như `alnum`, `ascii`, `vietnamese` vẫn dùng được. `alnum` không chứa dấu cách; tên có dấu cách cần `ascii`, tên có dấu tiếng Việt cần `vietnamese`. Mỗi thế hệ được in ngay khi GA tính xong và kết quả tự lưu trong `outputs`. Mật khẩu nhập vào dùng làm đáp án cho hàm fitness; chuỗi đoán vẫn do khởi tạo, chọn lọc, lai ghép và đột biến tạo ra.
 
 Nếu muốn chọn ví dụ có sẵn:
 
@@ -55,7 +84,7 @@ Chọn 1 để chạy `Opti2026`, 2 để chạy `789`, 3 để chạy `Hello Wo
 ## Bố cục thư mục
 
 - `optipass/`: mã nguồn Python; chạy các module bằng `python -m optipass.<tên module>` từ thư mục gốc.
-- `docs/`: hướng dẫn chạy, giải thích đồ án, đề bài PDF và bản Word báo cáo hiện có.
+- `docs/`: báo cáo Word hoàn chỉnh ([261_71ITAI51403_01_DOANMH_De_5_TranAnKy_Nguyen_Hoang_Hai.docx](docs/261_71ITAI51403_01_DOANMH_De_5_TranAnKy_Nguyen_Hoang_Hai.docx)).
 - `tests/`: kiểm tra tự động; chạy `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
 - `notes/`: nhật ký thực nghiệm.
 - `outputs/`: kết quả chạy, CSV và biểu đồ; được Git bỏ qua.
@@ -66,13 +95,13 @@ Ba module chính trong `optipass/`:
 - [genetic_algorithm.py](optipass/genetic_algorithm.py): hàm fitness, GA và 3 thuật toán đối chứng; chạy bằng `python -m optipass.genetic_algorithm` để xem từng thế hệ.
 - [experiments.py](optipass/experiments.py): mặc định chạy GA 30 lần, khảo sát tham số, lưu CSV/PNG; bật đối chứng bằng `--algorithms`.
 
-Launcher `OptiPass-GA.py`, `README.md` và `requirements.txt` nằm ở thư mục gốc.
+Launcher `OptiPass-GA.py`, `CHAY-GA.cmd`, `README.md` và `requirements.txt` nằm ở thư mục gốc.
 
 Tài liệu này trả lời lần lượt 5 câu: dùng thuật toán gì, tối ưu được cái gì, tối ưu thuật toán gì, input/output của từng đoạn code, cách chạy từng file.
 
 ## 1. Dùng thuật toán gì?
 
-**Giải thuật di truyền (GA)**, cài trong hàm `_genetic` của [genetic_algorithm.py](optipass/genetic_algorithm.py). Mỗi cá thể là một chuỗi có cùng độ dài L với mật khẩu. Đối chiếu trang 10–12 (quy trình/mật khẩu), 17/22 (roulette), 18/23 (lai một điểm) trong [slide Buổi 8](<docs/NM Tối ưu hoá (LT) - HK261 - Buổi 8.pdf>).
+**Giải thuật di truyền (GA)**, cài trong hàm `_genetic` của [genetic_algorithm.py](optipass/genetic_algorithm.py). Mỗi cá thể là một chuỗi có cùng độ dài L với mật khẩu. Đối chiếu trang 10–12 (quy trình/mật khẩu), 17/22 (roulette), 18/23 (lai một điểm) của slide Buổi 8.
 
 | Bước | Cách làm | Mặc định | Hàm liên quan |
 | --- | --- | --- | --- |
@@ -254,7 +283,7 @@ Bản demo hiện tại còn hiển thị cột **Đúng vị trí** (`^` đúng
 | `--interactive` | Nhập mật khẩu và tập ký tự, theo dõi GA từng thế hệ, tự lưu kết quả | tắt |
 | `--output` | Thư mục lưu `report.txt`, `history.csv`, `result.json` | không lưu khi chạy thường |
 
-Mật khẩu tiếng Việt có dấu: tập ký tự tăng từ 95 lên 229 nên mỗi lần đột biến khó trúng ký tự đúng hơn, cần nhiều thế hệ hơn. Với seed 42, `Trần An Kỳ` cần 590 thế hệ (57,845 lần đánh giá), nên tăng giới hạn thế hệ:
+Mật khẩu tiếng Việt có dấu: tập ký tự tăng từ 95 lên 229 nên mỗi lần đột biến khó trúng ký tự đúng hơn, cần nhiều thế hệ hơn. Với seed 42, `Trần An Kỳ` cần 590 thế hệ (57.845 lần đánh giá), nên tăng giới hạn thế hệ:
 
 ```powershell
 .\.venv\Scripts\python.exe -m optipass.genetic_algorithm --target "Trần An Kỳ" --generations 1000
